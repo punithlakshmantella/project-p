@@ -23,13 +23,22 @@ export function WebSocketProvider({ children }) {
   const wsRef = useRef(null);
   const retryRef = useRef(0);
   const timerRef = useRef(null);
+  const pollRef = useRef(null);
+  const openedOnceRef = useRef(false);
+  const lastUnreadRef = useRef(0);
 
   const reloadNotifications = useCallback(async () => {
     if (!user) return;
     try {
       const res = await api.get("/notifications");
-      setNotifications(res.data.items || []);
-      setUnreadCount(res.data.unread_count || 0);
+      const nextItems = res.data.items || [];
+      const nextUnread = res.data.unread_count || 0;
+      setNotifications(nextItems);
+      setUnreadCount(nextUnread);
+      if (nextUnread > lastUnreadRef.current && pollRef.current) {
+        setRefreshTick((t) => t + 1);
+      }
+      lastUnreadRef.current = nextUnread;
     } catch {
       // Silent fallback on background notification fetch
     }
@@ -41,6 +50,7 @@ export function WebSocketProvider({ children }) {
       await api.put("/notifications/read", {});
       setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
       setUnreadCount(0);
+      lastUnreadRef.current = 0;
     } catch {
       // Ignore transient error
     }
@@ -51,11 +61,20 @@ export function WebSocketProvider({ children }) {
       setNotifications([]);
       setUnreadCount(0);
       setConnected(false);
+      lastUnreadRef.current = 0;
       return undefined;
     }
 
     reloadNotifications();
     let cancelled = false;
+    openedOnceRef.current = false;
+
+    const startFallbackPolling = () => {
+      if (pollRef.current || cancelled) return;
+      pollRef.current = setInterval(() => {
+        reloadNotifications();
+      }, 15000);
+    };
 
     const connect = () => {
       const token = getStoredToken();
@@ -66,8 +85,13 @@ export function WebSocketProvider({ children }) {
       wsRef.current = ws;
 
       ws.onopen = () => {
+        openedOnceRef.current = true;
         retryRef.current = 0;
         setConnected(true);
+        if (pollRef.current) {
+          clearInterval(pollRef.current);
+          pollRef.current = null;
+        }
       };
 
       ws.onmessage = (event) => {
@@ -76,7 +100,11 @@ export function WebSocketProvider({ children }) {
           if (payload.type === "notification" && payload.data) {
             const n = payload.data;
             setNotifications((prev) => [n, ...prev]);
-            setUnreadCount((c) => c + 1);
+            setUnreadCount((c) => {
+              const next = c + 1;
+              lastUnreadRef.current = next;
+              return next;
+            });
             addToast({
               title: n.title || "Notification",
               message: n.message || "",
@@ -93,6 +121,11 @@ export function WebSocketProvider({ children }) {
       ws.onclose = () => {
         setConnected(false);
         if (cancelled) return;
+        // Fall back to lightweight polling when serverless hosting disables WS upgrades
+        if (!openedOnceRef.current && retryRef.current >= 1) {
+          startFallbackPolling();
+          return;
+        }
         const delay = Math.min(15000, 1000 * 2 ** retryRef.current);
         retryRef.current += 1;
         timerRef.current = setTimeout(connect, delay);
@@ -103,6 +136,10 @@ export function WebSocketProvider({ children }) {
     return () => {
       cancelled = true;
       if (timerRef.current) clearTimeout(timerRef.current);
+      if (pollRef.current) {
+        clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
       if (wsRef.current) wsRef.current.close();
     };
   }, [user, addToast, reloadNotifications]);

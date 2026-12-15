@@ -43,3 +43,13 @@ Set mandatory production values:
 ## 4. Optional API Gateway Fronting
 If deploying behind Amazon API Gateway (HTTP API or REST API with VPC Link to ALB/NLB):
 - Enable binary media types (`multipart/form-data`, `application/pdf`, `image/*`) and configure payload limits (API Gateway REST/HTTP API caps payloads at **10 MB**, so multi-file batches >10 MB should either go directly via NGINX/ALB or upload directly to S3 via presigned PUT + optional S3 Lambda `aws/lambda/moderation_handler.py`).
+
+## 5. Deploying on Vercel (Vercel Services — Beta)
+The root [vercel.json](../vercel.json) configures `backend` (FastAPI) and `frontend` (Vite SPA) as a single multi-service Vercel project:
+- **Public ingress**: `/api/(.*)` routes to `backend` (which strips `/api` via a service-scoped rewrite) and `/(.*)` routes to `frontend` (which falls back to `/index.html` for SPA deep links).
+- **Local multi-service dev**: Run `vercel dev` from the repository root.
+- **Required Vercel Environment Variables (Production / Preview)**:
+  - `APP_ENV=production`, `JWT_SECRET_KEY=<32+ char secret>`, `MODERATION_MOCK=false`, `AUTO_CREATE_RESOURCES=false`
+  - `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME`, `DYNAMODB_TABLE_PREFIX`
+  - `MAX_UPLOAD_SIZE_MB=4` (recommended on Vercel Functions due to Vercel's 4.5 MB request body limit; for larger files, use EC2/Docker or direct-to-S3 presigned PUT).
+- **Real-time fallback**: When Vercel Serverless Functions disable inbound WebSocket upgrades, the frontend automatically falls back to 15-second `/api/notifications` polling.

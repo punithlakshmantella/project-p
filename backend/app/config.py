@@ -29,6 +29,8 @@ class Settings(BaseSettings):
 
     frontend_origin: str = "http://localhost:5173"
     cors_allow_origins: str = "http://localhost:5173,http://localhost:3000"
+    vercel_url: str | None = None
+    vercel_project_production_url: str | None = None
 
     aws_region: str = "us-east-1"
     aws_access_key_id: str | None = None
@@ -69,6 +71,12 @@ class Settings(BaseSettings):
         origins = [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]
         if self.frontend_origin and self.frontend_origin not in origins:
             origins.append(self.frontend_origin)
+        for host in (self.vercel_url, self.vercel_project_production_url):
+            if host:
+                clean = host.strip().removeprefix("https://").removeprefix("http://")
+                url = f"https://{clean}"
+                if clean and url not in origins:
+                    origins.append(url)
         return origins
 
     @property

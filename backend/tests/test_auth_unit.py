@@ -71,3 +71,12 @@ def test_production_refuses_default_jwt_secret() -> None:
         jwt_secret_key="super-strong-production-secret-key-32plus",
     )
     good.validate_production_guards()
+
+
+def test_vercel_origins_included_in_cors() -> None:
+    s = Settings(
+        vercel_url="project-p-preview.vercel.app",
+        vercel_project_production_url="project-p.vercel.app",
+    )
+    assert "https://project-p-preview.vercel.app" in s.cors_origins_list
+    assert "https://project-p.vercel.app" in s.cors_origins_list
